@@ -14,8 +14,20 @@ npm run format    # Prettier 格式化 src/
 
 ## 环境配置
 
-- `.env`（参考 `.env.example`）中 `VITE_API_URL` 指向后端地址，默认 `http://localhost:8000`。
-- `vite.config.js` 没有配置代理，`src/lib/api.js` 直接用绝对地址拼接请求，跨域靠后端 CORS 中间件放行。
+- `.env`（参考 `.env.example`）中 `VITE_API_URL` 指向后端地址，默认 `http://localhost:8000`，仅本地开发用。
+- `.env.production` 是 `npm run build` 自动加载的生产 API 地址（`https://note-api.moeyuan.com`，阿里云服务器）。
+- `vite.config.js` 没有配置代理，`src/lib/api.js` 直接用绝对地址拼接请求，跨域靠后端 CORS 白名单放行（后端 `CORS_ORIGINS` 需包含本站域名）。
+
+## 部署（Cloudflare Pages，直传）
+
+```sh
+npm run deploy    # = npm run build + wrangler pages deploy dist --project-name=frontend
+```
+
+- Pages 项目名 `frontend`，线上域名 `note.oklapzlj.com` / `note-cf0.pages.dev`；wrangler 需已登录（`npx wrangler whoami` 检查）。
+- 路由是 hash 模式，静态托管无需 SPA 回退配置。
+- **顺序警告**：前端包与后端接口契约强绑定。后端大版本升级时，必须先部署后端再 `npm run deploy`，否则线上前端会大面积报错。
+- 后端新版的 `CORS_ORIGINS` 生产值需包含 `https://note.oklapzlj.com,https://note-cf0.pages.dev`。
 
 ## 目录结构
 
