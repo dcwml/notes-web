@@ -1,40 +1,61 @@
-let setClientId = (clientId) => {
-  window.localStorage.setItem('clientId', clientId)
+const TOKEN_KEY = 'token'
+
+let setToken = (token) => {
+  window.localStorage.setItem(TOKEN_KEY, token)
 }
 
-let getClientId = () => {
-  return window.localStorage.getItem('clientId')
+let getToken = () => {
+  return window.localStorage.getItem(TOKEN_KEY) || ''
 }
 
-let request = (url, data = {}) => {
+let clearToken = () => {
+  window.localStorage.removeItem(TOKEN_KEY)
+}
+
+/**
+ * 统一请求封装。
+ * 后端契约：{code, msg, data}，code=0 成功；401 表示未登录/token 失效。
+ * - method: 'POST'（默认）或 'GET'（GET 时 data 拼成 query string）
+ * - 成功 resolve(data)，失败 reject(Error(msg))，并带上 err.code
+ * - 收到 401 自动清 token 并跳回登录页
+ */
+let request = (url, data = {}, { method = 'POST' } = {}) => {
   return new Promise((resolve, reject) => {
-    let clientId = getClientId()
+    let fullUrl = import.meta.env.VITE_API_URL + url
+    if (method === 'GET' && Object.keys(data).length > 0) {
+      fullUrl += '?' + new URLSearchParams(data).toString()
+    }
     let xhr = new XMLHttpRequest()
-    xhr.open('POST', import.meta.env.VITE_API_URL + url, true)
+    xhr.open(method, fullUrl, true)
     xhr.setRequestHeader('Content-type', 'application/json')
-    if (clientId) xhr.setRequestHeader('Client-id', clientId)
+    let token = getToken()
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token)
     xhr.onreadystatechange = () => {
-      if (xhr.readyState === 4) {
-        // UNSENT 0, OPENED 1, HEADERS_RECEIVED 2, LOADING 3, DONE 4
-        if (xhr.getResponseHeader('client-id')) {
-          // getAllResponseHeaders
-          setClientId(xhr.getResponseHeader('client-id'))
-        }
-        if (xhr.status === 200) {
-          try {
-            let ret = JSON.parse(xhr.responseText)
-            if (ret.error) {
-              reject(new Error(ret.error))
-            } else {
-              resolve(ret)
-            }
-          } catch (e) {
-            reject(new Error(e.message))
-          }
-        } else {
-          reject(new Error(xhr.responseText))
-        }
+      if (xhr.readyState !== 4) return
+      if (xhr.status !== 200) {
+        reject(new Error('网络请求失败（' + xhr.status + '）'))
+        return
       }
+      let ret
+      try {
+        ret = JSON.parse(xhr.responseText)
+      } catch (e) {
+        reject(new Error('响应格式错误'))
+        return
+      }
+      if (ret.code !== 0) {
+        if (ret.code === 401) {
+          clearToken()
+          window.location.hash = '#/'
+          reject(new Error(ret.msg || '请先登录'))
+          return
+        }
+        let err = new Error(ret.msg || '请求失败')
+        err.code = ret.code
+        reject(err)
+        return
+      }
+      resolve(ret.data)
     }
     xhr.send(JSON.stringify(data))
   })
@@ -43,15 +64,27 @@ let request = (url, data = {}) => {
 let API = {
   user: {
     login(param) {
-      return request('/login', param)
+      return request('/login', param).then((data) => {
+        setToken(data.token)
+        return data
+      })
+    },
+    logout() {
+      return request('/logout', {}).then((data) => {
+        clearToken()
+        return data
+      })
     },
     changePassword(param) {
-      return request('/user/change-password', param)
+      return request('/user/change-password', param).then((data) => {
+        clearToken() // 后端已吊销全部 token，必须重新登录
+        return data
+      })
     }
   },
   note: {
-    list(param) {
-      return request('/note/get_list', param)
+    list() {
+      return request('/note/get_list')
     },
     create(categoryId) {
       return request('/note/save', { category_id: categoryId, id: 0, title: '新笔记', content: '' })
@@ -61,6 +94,12 @@ let API = {
     },
     get(id) {
       return request('/note/get', { id })
+    },
+    del(id) {
+      return request('/note/delete', { id })
+    },
+    search(param) {
+      return request('/note/search', param, { method: 'GET' })
     }
   },
   category: {
@@ -72,8 +111,12 @@ let API = {
     },
     rename(id, name) {
       return request('/category/rename', { id, name })
+    },
+    move(id, parent) {
+      return request('/category/move', { id, parent })
     }
   }
 }
 
 export default API
+export { clearToken, getToken }

@@ -76,6 +76,9 @@
             @hide-menu="onHideMenu"
           />
           <div v-if="isTreeLoading" class="loading-placeholder">正在加载目录...</div>
+          <div class="logout-row">
+            <button @click="handleLogout" class="logout-btn">退出登录</button>
+          </div>
         </div>
         <div class="middle">
           <div class="breadcrumb">
@@ -94,6 +97,9 @@
             />
           </div>
           <div class="tip" v-text="autoSaveTip"></div>
+          <div v-if="note.id" class="note-delete-row">
+            <button class="note-delete" @click="handleDeleteNote" :disabled="isNoteLoading">删除笔记</button>
+          </div>
           <div class="form-item editor">
             <textarea
               ref="editorTextarea"
@@ -118,6 +124,7 @@ import '../assets/marked.min.js'
 import '../assets/prism.css'
 import API from '../lib/api.js'
 import Prism from 'prismjs'
+import DOMPurify from 'dompurify'
 import { faAngleRight } from '@fortawesome/free-solid-svg-icons'
 import { verify } from '../lib/verify.js'
 import CategoryTree from '../components/CategoryTree.vue'
@@ -232,7 +239,8 @@ const transformedList = computed(() => {
 // Markdown解析
 const parsedMarkdown = computed(() => {
   if (window.marked) {
-    return window.marked.parse(note.content || '')
+    // 渲染结果必须消毒，防止笔记内容里的 <script> 等被直接注入页面（XSS）
+    return DOMPurify.sanitize(window.marked.parse(note.content || ''))
   }
   return ''
 })
@@ -378,15 +386,59 @@ function handleNoteUpdate() {
   }, 1000)
 }
 
+// --- 删除笔记 ---
+function handleDeleteNote() {
+  if (!note.id) return
+  if (!window.confirm('确定删除这篇笔记吗？')) return
+  if (autoSaveTimeoutId) clearTimeout(autoSaveTimeoutId)
+
+  isNoteLoading.value = true
+  API.note.del(note.id)
+    .then(async () => {
+      await fetchAllData()
+      Object.assign(note, { id: 0, title: '', content: '', category_id: 0 })
+      autoSaveTip.value = '请从左边选择一个笔记进行编辑'
+      showNotification('笔记已删除', 'success')
+    })
+    .catch((err) => {
+      showNotification(err.message || '删除失败')
+    })
+    .finally(() => {
+      isNoteLoading.value = false
+    })
+}
+
+// --- 退出登录 ---
+function handleLogout() {
+  API.user.logout()
+    .catch(() => {})
+    .finally(() => {
+      window.location.hash = '#/'
+      window.location.reload()
+    })
+}
+
 // --- 搜索功能 ---
 let searchTimeout = null
 
-// 高亮文本函数
+// HTML 转义：任何用户内容进入 v-html 前都必须先过这一层
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ))
+}
+
+function escapeRegExp(text) {
+  return String(text ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+// 高亮文本函数：先转义 HTML 再包 <mark>，防止标题/内容里的标签被注入（XSS）
 function highlightText(text, query) {
-  if (!text || !query) return text
-  
-  const regex = new RegExp(`(${query})`, 'gi')
-  return text.replace(regex, '<mark>$1</mark>')
+  const safeText = escapeHtml(text)
+  if (!text || !query) return safeText
+
+  const regex = new RegExp(`(${escapeRegExp(query)})`, 'gi')
+  return safeText.replace(regex, '<mark>$1</mark>')
 }
 
 function handleSearch() {
@@ -403,106 +455,66 @@ function handleSearch() {
 }
 
 async function performSearch() {
-  const query = searchQuery.value.toLowerCase().trim()
+  const query = searchQuery.value.trim()
   if (!query) return
-  
+
   // 增加搜索版本号，用于处理并发
   searchVersion++
   const currentVersion = searchVersion
-  
+
   isSearching.value = true
   isSearchLoading.value = true
   searchResults.value = []
-  
-  // 搜索所有笔记
-  const notes = allData.value.filter(item => item.title)
-  
-  // 首先检查标题匹配
-  const titleMatches = []
-  const needContentSearch = []
-  
-  notes.forEach(noteItem => {
-    const titleMatch = noteItem.title.toLowerCase().includes(query)
-    if (titleMatch) {
-      titleMatches.push({
-        id: noteItem.id,
-        title: noteItem.title,
-        titleHighlighted: highlightText(noteItem.title, query),
-        preview: '',
-        category_id: noteItem.category_id,
-        isTitleMatch: true
-      })
-    } else {
-      needContentSearch.push(noteItem)
-    }
-  })
-  
-  // 如果不是最新的搜索，直接返回
-  if (currentVersion !== searchVersion) {
-    return
-  }
-  
-  // 将标题匹配的结果先添加到搜索结果
-  searchResults.value = [...titleMatches]
-  
-  // 批量搜索内容（限制并发数量避免过多请求）
-  const batchSize = 5
-  for (let i = 0; i < needContentSearch.length; i += batchSize) {
-    const batch = needContentSearch.slice(i, i + batchSize)
-    const promises = batch.map(async noteItem => {
-      try {
-        const fullNote = await API.note.get(noteItem.id)
-        if (fullNote.content && fullNote.content.toLowerCase().includes(query)) {
-          const index = fullNote.content.toLowerCase().indexOf(query)
-          const start = Math.max(0, index - 40)
-          const end = Math.min(fullNote.content.length, index + query.length + 40)
-          let preview = fullNote.content.substring(start, end).replace(/\n/g, ' ')
-          
-          // 添加省略号
-          if (start > 0) preview = '...' + preview
-          if (end < fullNote.content.length) preview = preview + '...'
-          
-          return {
-            id: noteItem.id,
-            title: noteItem.title,
-            titleHighlighted: noteItem.title,
-            preview: preview,
-            previewHighlighted: highlightText(preview, query),
-            category_id: noteItem.category_id,
-            isContentMatch: true
-          }
-        }
-      } catch (err) {
-        console.error('搜索笔记内容失败:', err)
+
+  try {
+    // 走后端搜索接口（/note/search，LIKE 已做通配符转义），标题/正文都匹配
+    const ret = await API.note.search({ keyword: query, limit: 50 })
+    if (currentVersion !== searchVersion) return
+
+    const lowerQuery = query.toLowerCase()
+    const items = (ret.list || []).map((item) => {
+      const titleMatch = (item.title || '').toLowerCase().includes(lowerQuery)
+      const result = {
+        id: item.id,
+        title: item.title,
+        category_id: item.category_id,
+        isTitleMatch: titleMatch
       }
-      return null
+      if (titleMatch) {
+        result.titleHighlighted = highlightText(item.title, query)
+        result.preview = ''
+      } else {
+        // 只有正文命中的，截取命中文本附近一段做预览
+        const content = item.content || ''
+        const index = content.toLowerCase().indexOf(lowerQuery)
+        const start = Math.max(0, index - 40)
+        const end = Math.min(content.length, index + query.length + 40)
+        let preview = content.substring(start, end).replace(/\n/g, ' ')
+        if (start > 0) preview = '...' + preview
+        if (end < content.length) preview = preview + '...'
+        result.titleHighlighted = escapeHtml(item.title || '')
+        result.preview = preview
+        result.previewHighlighted = highlightText(preview, query)
+      }
+      return result
     })
-    
-    const results = await Promise.all(promises)
-    
-    // 如果不是最新的搜索，停止处理
-    if (currentVersion !== searchVersion) {
-      break
+
+    // 按照匹配类型排序，标题匹配优先
+    items.sort((a, b) => {
+      if (a.isTitleMatch && !b.isTitleMatch) return -1
+      if (!a.isTitleMatch && b.isTitleMatch) return 1
+      return 0
+    })
+    searchResults.value = items
+  } catch (err) {
+    if (currentVersion === searchVersion) {
+      showNotification(err.message || '搜索失败')
     }
-    
-    const validResults = results.filter(r => r !== null)
-    if (validResults.length > 0) {
-      searchResults.value = [...searchResults.value, ...validResults]
+  } finally {
+    if (currentVersion === searchVersion) {
+      isSearchLoading.value = false
     }
-    
-    // 如果用户已清除搜索，停止继续搜索
-    if (!searchQuery.value) break
   }
-  
-  // 按照匹配类型排序，标题匹配优先
-  searchResults.value.sort((a, b) => {
-    if (a.isTitleMatch && !b.isTitleMatch) return -1
-    if (!a.isTitleMatch && b.isTitleMatch) return 1
-    return 0
-  })
-  
-  // 搜索完成
-  isSearchLoading.value = false
 }
 
 function clearSearch() {
@@ -923,6 +935,52 @@ watch(parsedMarkdown, async () => {
       margin-left: 15px;
       cursor: pointer;
     }
+  }
+}
+
+.note-delete-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.note-delete {
+  background: #fff;
+  border: 1px solid #e5484d;
+  color: #e5484d;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    background: #e5484d;
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.logout-row {
+  margin-top: 12px;
+  text-align: center;
+}
+
+.logout-btn {
+  background: none;
+  border: 1px solid #d0d3d9;
+  color: #6b7280;
+  border-radius: 6px;
+  padding: 6px 16px;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #999;
+    color: #333;
   }
 }
 </style>

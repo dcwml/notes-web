@@ -83,15 +83,15 @@ export default {
       this.successMessage = ''
 
       try {
-        let ret = await API.user.changePassword({
-          oldPassword: this.form.oldPassword,
-          newPassword: this.form.newPassword
+        await API.user.changePassword({
+          old_password: this.form.oldPassword,
+          new_password: this.form.newPassword,
+          confirm_password: this.form.confirmPassword
         })
-        console.log(ret)
-        this.successMessage = '密码修改成功'
-        
+        this.successMessage = '密码修改成功，请重新登录'
+
         setTimeout(() => {
-          this.$router.push({ name: 'notes' })
+          this.$router.push({ name: 'home' })
         }, 2000)
       } catch (err) {
         this.errorMessage = err.message
