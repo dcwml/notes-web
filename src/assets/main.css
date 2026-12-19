@@ -76,6 +76,13 @@ select {
   margin-bottom: 20px;
 }
 
+/* base.css 的 reset（font: inherit）会抹掉 strong/em 的默认样式，这里补回 */
+.md-preview strong {
+  font-weight: bold;
+}
+.md-preview em {
+  font-style: italic;
+}
 .md-preview pre {
   overflow-x: scroll;
   white-space: pre-wrap;
