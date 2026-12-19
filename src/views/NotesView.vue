@@ -77,6 +77,7 @@
           />
           <div v-if="isTreeLoading" class="loading-placeholder">正在加载目录...</div>
           <div class="logout-row">
+            <button @click="goChangePassword" class="logout-btn">修改密码</button>
             <button @click="handleLogout" class="logout-btn">退出登录</button>
           </div>
         </div>
@@ -120,6 +121,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed, nextTick, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import '../assets/marked.min.js'
 import '../assets/prism.css'
 import API from '../lib/api.js'
@@ -131,6 +133,7 @@ import CategoryTree from '../components/CategoryTree.vue'
 
 // =========== 响应式状态定义 (Reactive State) ===========
 
+const router = useRouter()
 const ready = ref(false)
 const isTreeLoading = ref(false)
 const isNoteLoading = ref(false)
@@ -416,6 +419,11 @@ function handleLogout() {
       window.location.hash = '#/'
       window.location.reload()
     })
+}
+
+// --- 修改密码入口 ---
+function goChangePassword() {
+  router.push({ name: 'change-password' })
 }
 
 // --- 搜索功能 ---
@@ -966,7 +974,9 @@ watch(parsedMarkdown, async () => {
 
 .logout-row {
   margin-top: 12px;
-  text-align: center;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
 }
 
 .logout-btn {

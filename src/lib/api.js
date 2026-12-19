@@ -32,30 +32,31 @@ let request = (url, data = {}, { method = 'POST' } = {}) => {
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token)
     xhr.onreadystatechange = () => {
       if (xhr.readyState !== 4) return
-      if (xhr.status !== 200) {
-        reject(new Error('网络请求失败（' + xhr.status + '）'))
-        return
-      }
-      let ret
+      // 后端始终返回 {code,msg,data} 信封（HTTP 状态码与 code 一致），逻辑判断只看 code，
+      // 不按 HTTP 状态分支——否则 401 会被当成网络错误，错过清 token + 跳登录
+      let ret = null
       try {
         ret = JSON.parse(xhr.responseText)
       } catch (e) {
-        reject(new Error('响应格式错误'))
-        return
+        // 非 JSON（网关错误页等），走底部的通用文案
       }
-      if (ret.code !== 0) {
-        if (ret.code === 401) {
-          clearToken()
-          window.location.hash = '#/'
-          reject(new Error(ret.msg || '请先登录'))
+      if (ret && typeof ret.code !== 'undefined') {
+        if (ret.code !== 0) {
+          if (ret.code === 401) {
+            clearToken()
+            window.location.hash = '#/'
+            reject(new Error(ret.msg || '请先登录'))
+            return
+          }
+          let err = new Error(ret.msg || '请求失败')
+          err.code = ret.code
+          reject(err)
           return
         }
-        let err = new Error(ret.msg || '请求失败')
-        err.code = ret.code
-        reject(err)
+        resolve(ret.data)
         return
       }
-      resolve(ret.data)
+      reject(new Error(xhr.status === 200 ? '响应格式错误' : '网络请求失败（' + xhr.status + '）'))
     }
     xhr.send(JSON.stringify(data))
   })
