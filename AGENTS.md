@@ -33,14 +33,15 @@ npm run deploy    # = npm run build + wrangler pages deploy dist --project-name=
 
 - `src/lib/api.js` — 全部后端调用集中在此，新接口必须先在这里加方法，组件里通过 `API.xxx.yyy()` 调用
 - `src/lib/verify.js` — 表单校验辅助函数
-- `src/views/` — `HomeView`（登录）、`NotesView`、`CategoriesView`、`ChangePasswordView`
+- `src/lib/otpUri.js` — otpauth:// 链接解析与 Base32 归一化（验证器录入用，纯函数）
+- `src/views/` — `HomeView`（登录）、`NotesView`、`CategoriesView`、`ChangePasswordView`、`OtpView`（验证器）
 - `src/components/` — `CategoryTree`、`TreeItem`、`FormEditor` 及脚手架 icons
 - `src/router/index.js` — hash 模式路由，新页面用 `() => import(...)` 懒加载
 - `src/stores/` — Pinia（目前仅有脚手架示例 `counter.js`）
 
 ## API 封装约定
 
-- `api.js` 的 `request()` 基于 XMLHttpRequest，默认 POST + JSON，`{ method: 'GET' }` 时自动拼 query string（后端 `/note/search` 是 GET）。
+- `api.js` 的 `request()` 基于 XMLHttpRequest，默认 POST + JSON，`{ method: 'GET' }` 时自动拼 query string（后端 `/note/search`、`/otp/list`、`/otp/secret` 是 GET）。
 - **认证**：登录成功后 token 自动存 localStorage（key `token`），后续请求带 `Authorization: Bearer <token>`；`user.changePassword` 成功后会自动清 token（后端吊销了全部 token，必须重新登录）。
 - **统一响应契约**：后端返回 `{code, msg, data}`。`code !== 0` 即 reject `Error(msg)`（`err.code` 可用）；`code === 401` 时自动清 token 并跳回登录页（`#/`）。
 - 新接口先在 `api.js` 的 `API` 对象里加方法，组件里通过 `API.xxx.yyy()` 调用。
@@ -60,4 +61,5 @@ npm run deploy    # = npm run build + wrangler pages deploy dist --project-name=
 - 后端已于 2026-12-19 重写为 Slim 4（见 `../notes/AGENTS.md`），旧 `/change_password`、client-id 机制已废弃；改密码前后端字段是 `old_password` / `new_password` / `confirm_password`。
 - 搜索已接入后端 GET `/note/search`（防抖 300ms 保留），旧的纯客户端搜索已删除。
 - 分类移动后端已支持（`/category/move`，含防环），前端 CategoryTree 菜单尚未挂「移动到…」入口，属待办。
+- 验证器（2026-12-26）：NotesView 左栏「验证器」按钮进 `OtpView`（路由 `/otp`）。TOTP 验证码由后端算好下发（`API.otp.list()` 返回 code + expires_in），前端只做本地每秒倒计时、归零整表重拉；secret 不下发前端，查看走 `API.otp.secret(id)`。粘贴 otpauth:// 链接在前端 `otpUri.js` 解析。二维码展示属二期（需引 npm QR 库）。
 - 未登录访问任何页面会被 `api.js` 的 401 处理拉回登录页，属预期行为。

@@ -116,6 +116,26 @@ let API = {
     move(id, parent) {
       return request('/category/move', { id, parent })
     }
+  },
+  otp: {
+    list() {
+      return request('/otp/list', {}, { method: 'GET' })
+    },
+    create(param) {
+      return request('/otp/create', param)
+    },
+    update(id, issuer, account) {
+      return request('/otp/update', { id, issuer, account })
+    },
+    del(id) {
+      return request('/otp/delete', { id })
+    },
+    preview(param) {
+      return request('/otp/preview', param)
+    },
+    secret(id) {
+      return request('/otp/secret', { id }, { method: 'GET' })
+    }
   }
 }
 

@@ -77,6 +77,7 @@
           />
           <div v-if="isTreeLoading" class="loading-placeholder">正在加载目录...</div>
           <div class="logout-row">
+            <button @click="goOtp" class="logout-btn">验证器</button>
             <button @click="goChangePassword" class="logout-btn">修改密码</button>
             <button @click="handleLogout" class="logout-btn">退出登录</button>
           </div>
@@ -419,6 +420,11 @@ function handleLogout() {
       window.location.hash = '#/'
       window.location.reload()
     })
+}
+
+// --- 验证器入口 ---
+function goOtp() {
+  router.push({ name: 'otp' })
 }
 
 // --- 修改密码入口 ---
